@@ -1,0 +1,79 @@
+# ─── Python ──────────────────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.so
+*.egg
+*.egg-info/
+dist/
+build/
+.eggs/
+*.whl
+MANIFEST
+
+# ─── Virtual Environments ────────────────────────────────────────────────────
+.venv/
+venv/
+env/
+ENV/
+.env.local
+
+# ─── Environment / Secrets ───────────────────────────────────────────────────
+.env
+*.env
+!frontend/.env.example
+
+# ─── Model Artifacts (large binary files — store in DVC / S3) ───────────────
+backend/model/*.pkl
+backend/model/*.joblib
+backend/model/*.h5
+backend/model/*.pt
+backend/model/*.bin
+# Allow placeholder README in model dir
+!backend/model/README.md
+
+# ─── Database ────────────────────────────────────────────────────────────────
+*.db
+*.sqlite
+*.sqlite3
+
+# ─── Logs ────────────────────────────────────────────────────────────────────
+*.log
+logs/
+backend/app.log
+
+# ─── Jupyter Notebooks ───────────────────────────────────────────────────────
+.ipynb_checkpoints/
+notebooks/.ipynb_checkpoints/
+
+# ─── Data Files (often too large for git) ───────────────────────────────────
+data/raw/
+data/processed/*.csv
+# Allow directory structure
+!data/raw/.gitkeep
+!data/processed/.gitkeep
+
+# ─── Node / Frontend ─────────────────────────────────────────────────────────
+node_modules/
+frontend/node_modules/
+frontend/build/
+frontend/dist/
+.npm
+
+# ─── IDE / Editor ────────────────────────────────────────────────────────────
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+
+# ─── Docker ──────────────────────────────────────────────────────────────────
+.dockerignore
+
+# ─── Coverage / Testing ──────────────────────────────────────────────────────
+.coverage
+htmlcov/
+.pytest_cache/
+.mypy_cache/
