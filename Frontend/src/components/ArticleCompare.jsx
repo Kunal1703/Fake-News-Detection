@@ -1,24 +1,20 @@
 import React, { useState } from 'react'
+import { predict } from '../api/predict'
 
-const MOCK_RESULTS = [
-  {
-    verdict: 'fake', confidence: 94.7, credibility: 'Low', sentiment: 'Alarming', bias: 'High',
-    features: [['Clickbait words', 92], ['Missing sources', 87], ['Emotional tone', 78]],
-  },
-  {
-    verdict: 'real', confidence: 91.2, credibility: 'High', sentiment: 'Neutral', bias: 'Low',
-    features: [['Cited sources', 95], ['Factual tone', 88], ['Verified data', 82]],
-  },
-  {
-    verdict: 'unverified', confidence: 67.4, credibility: 'Medium', sentiment: 'Mixed', bias: 'Medium',
-    features: [['Partial sources', 58], ['Mixed tone', 61], ['Needs context', 55]],
-  },
-]
+// BUG FIXED 4: was using mockAnalyze() — now calls real API
 
-function mockAnalyze() {
-  return new Promise(res => {
-    setTimeout(() => res(MOCK_RESULTS[Math.floor(Math.random() * MOCK_RESULTS.length)]), 1200)
-  })
+function mapResult(data) {
+  const rawVerdict = (data.verdict || data.prediction || 'UNCERTAIN').toUpperCase()
+  const verdict    = rawVerdict === 'FAKE' ? 'fake' : rawVerdict === 'REAL' ? 'real' : 'unverified'
+  const confidence = Math.round((data.confidence || 0) * 100 * 10) / 10
+  const features   = (data.top_features || []).slice(0, 3).map(f => [f.feature, Math.round((f.score || 0) * 100)])
+  return {
+    verdict, confidence,
+    credibility: confidence >= 80 ? (verdict === 'real' ? 'High' : 'Low') : 'Medium',
+    sentiment:   verdict === 'fake' ? 'Alarming' : verdict === 'real' ? 'Neutral' : 'Mixed',
+    bias:        verdict === 'fake' ? 'High' : verdict === 'real' ? 'Low' : 'Medium',
+    features,
+  }
 }
 
 const VERDICT_ICONS = { real: '✓', fake: '⚠', unverified: '?' }
@@ -32,32 +28,18 @@ function MiniBar({ value, verdict }) {
   )
 }
 
-function ArticlePane({ index, result, loading, onAnalyze }) {
+function ArticlePane({ index, result, loading, error, onAnalyze }) {
   const [text, setText] = useState('')
   const label = `Article ${index === 0 ? 'A' : 'B'}`
-
   return (
     <div className={`cmp-pane${result ? ` cmp-pane-${result.verdict}` : ''}`}>
       <div className="cmp-pane-label">{label}</div>
-      <textarea
-        className="cmp-textarea"
-        placeholder={`Paste ${label.toLowerCase()} here…`}
-        value={text}
-        onChange={e => setText(e.target.value)}
-        rows={5}
-      />
-      <button
-        className="cmp-analyze-btn"
-        onClick={() => onAnalyze(text, index)}
-        disabled={loading || !text.trim()}
-      >
-        {loading ? (
-          <><div className="cmp-spinner" /> Analyzing…</>
-        ) : (
-          <>⚡ Analyze</>
-        )}
+      <textarea className="cmp-textarea" placeholder={`Paste ${label.toLowerCase()} here…`}
+        value={text} onChange={e => setText(e.target.value)} rows={5} />
+      <button className="cmp-analyze-btn" onClick={() => onAnalyze(text, index)} disabled={loading || !text.trim()}>
+        {loading ? <><div className="cmp-spinner" /> Analyzing…</> : <>⚡ Analyze</>}
       </button>
-
+      {error && <div style={{ color: '#f87171', fontSize: '12px', marginTop: '8px' }}>⚠ {error}</div>}
       {result && (
         <div className="cmp-result">
           <div className={`cmp-verdict cmp-verdict-${result.verdict}`}>
@@ -70,9 +52,9 @@ function ArticlePane({ index, result, loading, onAnalyze }) {
             <div className="cmp-metric"><span>Bias</span><b>{result.bias}</b></div>
           </div>
           <div className="cmp-features">
-            {result.features.map(([label, val]) => (
-              <div key={label} className="cmp-feature-row">
-                <span className="cmp-feature-label">{label}</span>
+            {result.features.map(([lbl, val]) => (
+              <div key={lbl} className="cmp-feature-row">
+                <span className="cmp-feature-label">{lbl}</span>
                 <MiniBar value={val} verdict={result.verdict} />
                 <span className="cmp-feature-pct">{val}%</span>
               </div>
@@ -85,22 +67,29 @@ function ArticlePane({ index, result, loading, onAnalyze }) {
 }
 
 export default function ArticleCompare() {
-  const [open, setOpen]           = useState(false)
-  const [results, setResults]     = useState([null, null])
-  const [loading, setLoading]     = useState([false, false])
+  const [open,    setOpen]    = useState(false)
+  const [results, setResults] = useState([null, null])
+  const [loading, setLoading] = useState([false, false])
+  const [errors,  setErrors]  = useState([null, null])
 
   async function handleAnalyze(text, idx) {
     if (!text.trim()) return
-    setLoading(prev => prev.map((v, i) => i === idx ? true : v))
-    const result = await mockAnalyze()
-    setResults(prev => prev.map((v, i) => i === idx ? result : v))
-    setLoading(prev => prev.map((v, i) => i === idx ? false : v))
+    setLoading(p => p.map((v, i) => i === idx ? true  : v))
+    setErrors(p  => p.map((v, i) => i === idx ? null  : v))
+    try {
+      const raw    = await predict({ text })
+      const mapped = mapResult(raw)
+      setResults(p => p.map((v, i) => i === idx ? mapped : v))
+    } catch (err) {
+      setErrors(p => p.map((v, i) => i === idx ? err.message : v))
+    } finally {
+      setLoading(p => p.map((v, i) => i === idx ? false : v))
+    }
   }
 
-  // Comparison summary
-  const both = results[0] && results[1]
+  const both   = results[0] && results[1]
   const winner = both
-    ? results[0].confidence > results[1].confidence
+    ? results[0].confidence >= results[1].confidence
       ? { label: 'Article A', result: results[0] }
       : { label: 'Article B', result: results[1] }
     : null
@@ -112,36 +101,25 @@ export default function ArticleCompare() {
         Compare Two Articles
         <span className={`cmp-chevron${open ? ' open' : ''}`}>›</span>
       </button>
-
       {open && (
         <div className="cmp-body">
-          <p className="cmp-intro">
-            Paste two articles side-by-side and compare their credibility scores instantly.
-          </p>
-
+          <p className="cmp-intro">Paste two articles side-by-side and compare their credibility scores instantly.</p>
           <div className="cmp-panels">
-            <ArticlePane index={0} result={results[0]} loading={loading[0]} onAnalyze={handleAnalyze} />
-            <div className="cmp-divider">
-              <span>VS</span>
-            </div>
-            <ArticlePane index={1} result={results[1]} loading={loading[1]} onAnalyze={handleAnalyze} />
+            <ArticlePane index={0} result={results[0]} loading={loading[0]} error={errors[0]} onAnalyze={handleAnalyze} />
+            <div className="cmp-divider"><span>VS</span></div>
+            <ArticlePane index={1} result={results[1]} loading={loading[1]} error={errors[1]} onAnalyze={handleAnalyze} />
           </div>
-
           {both && (
             <div className="cmp-summary">
               <div className="cmp-summary-title">📊 Comparison Result</div>
               <div className="cmp-summary-row">
                 <div className="cmp-summary-col">
                   <span className="cmp-summary-label">Article A</span>
-                  <span className={`cmp-summary-verdict cmp-verdict-${results[0].verdict}`}>
-                    {results[0].confidence}% {results[0].verdict}
-                  </span>
+                  <span className={`cmp-summary-verdict cmp-verdict-${results[0].verdict}`}>{results[0].confidence}% {results[0].verdict}</span>
                 </div>
                 <div className="cmp-summary-col">
                   <span className="cmp-summary-label">Article B</span>
-                  <span className={`cmp-summary-verdict cmp-verdict-${results[1].verdict}`}>
-                    {results[1].confidence}% {results[1].verdict}
-                  </span>
+                  <span className={`cmp-summary-verdict cmp-verdict-${results[1].verdict}`}>{results[1].confidence}% {results[1].verdict}</span>
                 </div>
               </div>
               <div className="cmp-winner">

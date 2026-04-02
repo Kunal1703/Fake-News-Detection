@@ -45,7 +45,14 @@ def create_app() -> Flask:
     app.secret_key = config.SECRET_KEY
 
     # ── CORS ──────────────────────────────────────────────────────────────────
-    CORS(app, origins=config.CORS_ORIGINS, supports_credentials=True)
+    #CORS(app, origins=config.CORS_ORIGINS, supports_credentials=True)
+    CORS(
+        app,
+        resources            = {r"/*": {"origins": config.CORS_ORIGINS}},
+        supports_credentials = False,   # ← change True to False if set
+        allow_headers        = ["Content-Type", "Authorization", "Accept"],
+        methods              = ["GET", "POST", "DELETE", "OPTIONS"],
+    )
     logger.info("CORS enabled for origins: %s", config.CORS_ORIGINS)
 
     # ── Database ──────────────────────────────────────────────────────────────
